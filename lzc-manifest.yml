@@ -35,7 +35,7 @@ services:
       - OIDC_AUTH_URI=${LAZYCAT_AUTH_OIDC_AUTH_URI}
       - OIDC_TOKEN_URI=${LAZYCAT_AUTH_OIDC_TOKEN_URI}
       - OIDC_USERINFO_URI=${LAZYCAT_AUTH_OIDC_USERINFO_URI}
-    command: [worker, run, --all]
+    command: worker run --all
     depends_on:
       - postgres
     binds:
