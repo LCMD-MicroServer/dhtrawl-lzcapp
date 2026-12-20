@@ -1,0 +1,20 @@
+package: cloud.lazycat.app.dhtrawl
+version: 0.2.12
+name: dhtrawl
+description: 高性能 Rust DHT 爬虫，使用上游 dhtrawl-core 与 dhtrawl-web。
+min_os_version: "1.5.0"
+homepage: https://github.com/dhtrawl/dhtrawl-core
+author: dhtrawl
+license: MIT
+permissions:
+  required:
+    - net.internet
+  optional:
+    - net.lan
+locales:
+  zh-CN:
+    name: dhtrawl
+    description: 自动跟随上游更新的 DHT 爬虫与 Web UI。
+  en-US:
+    name: dhtrawl
+    description: DHT crawler with the upstream web UI, packaged automatically.

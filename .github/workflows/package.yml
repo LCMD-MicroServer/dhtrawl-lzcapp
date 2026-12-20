@@ -1,0 +1,121 @@
+name: Build dhtrawl LPK
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dhtrawl-lpk
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout wrapper
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream core
+        uses: actions/checkout@v4
+        with:
+          repository: dhtrawl/dhtrawl-core
+          path: upstream/core
+          fetch-depth: 1
+
+      - name: Checkout upstream web UI
+        uses: actions/checkout@v4
+        with:
+          repository: dhtrawl/dhtrawl-web
+          path: upstream/web
+          fetch-depth: 1
+
+      - name: Read upstream revisions
+        id: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          core_sha="$(git -C upstream/core rev-parse HEAD)"
+          web_sha="$(git -C upstream/web rev-parse HEAD)"
+          core_version="$(sed -n '/^version[[:space:]]*=/ { s/.*= *"\([0-9][0-9.]*\)".*/\1/p; q; }' upstream/core/Cargo.toml)"
+          test -n "$core_version"
+          echo "core_sha=$core_sha" >> "$GITHUB_OUTPUT"
+          echo "web_sha=$web_sha" >> "$GITHUB_OUTPUT"
+          echo "core_version=$core_version" >> "$GITHUB_OUTPUT"
+          CORE_SHA="$core_sha" WEB_SHA="$web_sha" python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          current = {
+              "core": os.environ["CORE_SHA"],
+              "web": os.environ["WEB_SHA"],
+          }
+          state = Path(".upstream-refs.json")
+          previous = json.loads(state.read_text()) if state.exists() else {}
+          changed = previous != current
+          state.write_text(json.dumps(current, indent=2) + "\n")
+          print(f"changed={str(changed).lower()}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"changed={str(changed).lower()}\n")
+          PY
+      - name: Skip unchanged scheduled run
+        if: github.event_name == 'schedule' && steps.upstream.outputs.changed == 'false'
+        run: echo "Upstream revisions are unchanged; nothing to package."
+
+      - name: Persist upstream revisions
+        if: github.event_name == 'schedule' && steps.upstream.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add .upstream-refs.json
+          git commit -m "chore: track upstream dhtrawl revisions [skip ci]"
+          git push origin HEAD:main
+
+      - name: Install lzc-cli
+        if: github.event_name != 'schedule' || steps.upstream.outputs.changed == 'true'
+        run: npm install --global @lazycatcloud/lzc-cli
+
+      - name: Set package version
+        if: github.event_name != 'schedule' || steps.upstream.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i -E "s/^version: .*/version: ${{ steps.upstream.outputs.core_version }}/" package.yml
+
+      - name: Build embedded images and LPK
+        if: github.event_name != 'schedule' || steps.upstream.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          npx --yes @lazycatcloud/lzc-cli project release -f lzc-build.yml -o dist/dhtrawl.lpk
+          mv dist/dhtrawl.lpk "dist/dhtrawl-${{ steps.upstream.outputs.core_version }}-${GITHUB_SHA::7}.lpk"
+
+      - name: Upload LPK artifact
+        if: github.event_name != 'schedule' || steps.upstream.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhtrawl-lpk-${{ steps.upstream.outputs.core_version }}-${{ steps.upstream.outputs.core_sha }}
+          path: dist/*.lpk
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        if: github.event_name != 'schedule' || steps.upstream.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="upstream-${{ steps.upstream.outputs.core_version }}-${{ steps.upstream.outputs.core_sha }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/*.lpk --clobber
+          else
+            gh release create "$tag" dist/*.lpk \
+              --title "dhtrawl ${{ steps.upstream.outputs.core_version }}" \
+              --notes "上游 core: ${{ steps.upstream.outputs.core_sha }}\n上游 web: ${{ steps.upstream.outputs.web_sha }}"
+          fi

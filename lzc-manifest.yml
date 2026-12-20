@@ -1,0 +1,64 @@
+usage: |
+  访问地址：https://{{ .S.AppDomain }}
+  dhtrawl 是高性能 Rust DHT 爬虫，使用上游提供的原生 Web UI 与 core。
+  首次启动会自动初始化 PostgreSQL；数据保存在 /lzcapp/var/postgres 与 /lzcapp/var/dhtrawl。
+
+application:
+  subdomain: dhtrawl
+  background_task: true
+  oidc_redirect_path: /auth/oidc/callback
+  routes:
+    - /=http://web:80/
+
+services:
+  web:
+    image: embed:web
+    depends_on:
+      - core
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:80/healthz]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  core:
+    image: embed:core
+    environment:
+      - DATABASE_URL=postgres://postgres:postgres@postgres:5432/bitmagnet?sslmode=disable
+      - RUST_LOG=info
+      - PLUGINS_DIR=/plugins
+      - OIDC_REDIRECT_PATH=/auth/oidc/callback
+      - OIDC_CLIENT_ID=${LAZYCAT_AUTH_OIDC_CLIENT_ID}
+      - OIDC_CLIENT_SECRET=${LAZYCAT_AUTH_OIDC_CLIENT_SECRET}
+      - OIDC_ISSUER_URI=${LAZYCAT_AUTH_OIDC_ISSUER_URI}
+      - OIDC_AUTH_URI=${LAZYCAT_AUTH_OIDC_AUTH_URI}
+      - OIDC_TOKEN_URI=${LAZYCAT_AUTH_OIDC_TOKEN_URI}
+      - OIDC_USERINFO_URI=${LAZYCAT_AUTH_OIDC_USERINFO_URI}
+    command: [worker, run, --all]
+    depends_on:
+      - postgres
+    binds:
+      - /lzcapp/var/dhtrawl:/home/dhtrawl/.config/dhtrawl
+    healthcheck:
+      test: [CMD, /usr/bin/dhtrawl, healthcheck]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  postgres:
+    image: registry.lazycat.cloud/postgres:16
+    environment:
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=bitmagnet
+      - PGUSER=postgres
+    shm_size: 1g
+    binds:
+      - /lzcapp/var/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d bitmagnet]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s

@@ -1,0 +1,14 @@
+manifest: ./lzc-manifest.yml
+icon: ./icon.png
+pkgout: ./dist
+
+# The workflow checks out both upstream repositories into these directories.
+# lzc-cli embeds the resulting images in the LPK, so installation does not need
+# access to a separately published core or web image.
+images:
+  core:
+    context: ./upstream/core
+    dockerfile: ./upstream/core/Dockerfile
+  web:
+    context: ./upstream/web
+    dockerfile: ./upstream/web/Dockerfile
