@@ -12,7 +12,7 @@ application:
 
 services:
   web:
-    image: embed:web
+    image: docker.io/erfu81856/dhtrawl-web:0.2.12
     depends_on:
       - core
     healthcheck:
@@ -23,7 +23,7 @@ services:
       start_period: 20s
 
   core:
-    image: embed:core
+    image: docker.io/erfu81856/dhtrawl:0.2.12
     environment:
       - DATABASE_URL=postgres://postgres:postgres@postgres:5432/bitmagnet?sslmode=disable
       - RUST_LOG=info
